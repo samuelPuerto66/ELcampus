@@ -43,7 +43,7 @@ def main() -> int:
         print(f"Muy corto: necesita al menos {MINIMO} caracteres.")
         return 1
 
-    if codigo != getpass.getpass("Escríbelo otra vez para confirmar: "):
+    if codigo != getpass.getpass("Escríbe lo otra vez para confirmar: "):
         print("Los dos códigos no coinciden. No se guardó nada.")
         return 1
 

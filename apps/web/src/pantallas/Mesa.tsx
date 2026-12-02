@@ -181,16 +181,19 @@ export default function Mesa() {
     return cuantos
   }, [borrador])
 
-  /** Tocar un producto lo selecciona y ya. Volver a tocarlo no suma nada:
-   *  la cantidad se maneja solo con los botones + y −, que es donde el
-   *  mesero puede ver lo que está haciendo antes de subirlo.
+  /** Tocar un producto lo selecciona; volver a tocarlo lo quita. No suma
+   *  de a uno por toque: la cantidad se maneja con los botones + y −, que
+   *  es donde el mesero ve lo que está haciendo antes de subirlo.
    *
-   *  La excepción: si todo lo que hay de ese plato ya lleva nota, tocarlo
-   *  abre una línea nueva sin nota ("una sin cebolla y otra normal"). */
+   *  Lo que lleva nota no se toca. Si de ese plato solo hay líneas con
+   *  nota, tocarlo abre una sin nota ("una sin cebolla y otra normal"), y
+   *  el toque siguiente quita esa, no las que el mesero anotó. */
   function anotar(item: LineaEnvio) {
     setBorrador((lineas) => {
-      const haySinNota = lineas.some((l) => queEs(l) === queEs(item) && !l.notas)
-      return haySinNota ? lineas : [...lineas, { ...item, clave: nuevaClave() }]
+      const sinNota = lineas.find((l) => queEs(l) === queEs(item) && !l.notas)
+      return sinNota
+        ? lineas.filter((l) => l.clave !== sinNota.clave)
+        : [...lineas, { ...item, clave: nuevaClave() }]
     })
     setListo(null)
   }

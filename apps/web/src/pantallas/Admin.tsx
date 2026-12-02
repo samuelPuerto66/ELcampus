@@ -151,22 +151,6 @@ function Resumen() {
           </div>
         )}
 
-        {(resumen.fiado_del_dia > 0 || resumen.te_deben > 0) && (
-          <div className="tiles">
-            <div className="tile">
-              <span className="tile-valor num">{plata(resumen.fiado_del_dia)}</span>
-              <span className="tile-clave">fiado hoy</span>
-            </div>
-            <div className="tile">
-              <span className="tile-valor num">{plata(resumen.abonos_del_dia)}</span>
-              <span className="tile-clave">abonaron hoy</span>
-            </div>
-            <div className="tile">
-              <span className="tile-valor num debe">{plata(resumen.te_deben)}</span>
-              <span className="tile-clave">te deben en total</span>
-            </div>
-          </div>
-        )}
 
         {resumen.lineas_sin_costo > 0 && (
           <p className="aviso-costo">
@@ -309,8 +293,6 @@ export default function Admin() {
         {pestana === 'resumen' && <Resumen />}
         {pestana === 'productos' && <Catalogo />}
         {pestana === 'cargar' && <CargarProductos />}
-        {/* El cuaderno de fiados ya no tiene pestaña aquí: vive en la caja,
-            que es donde se abona y se cobra. Se abre con el botón «Fiados». */}
         {pestana === 'menu' && <MenuDelFinDeSemana />}
         {pestana === 'usuarios' && <Usuarios />}
       </div>

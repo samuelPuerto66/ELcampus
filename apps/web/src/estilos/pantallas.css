@@ -629,6 +629,26 @@ td.vacio {
   color: var(--humo);
   font-size: 12px;
 }
+/* Qué lleva la mesa. Va en una sola línea con puntos suspensivos: si
+   crece, empuja el total fuera de la tarjeta. */
+.mesa-que-pidio {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+/* La mesa que todavía está comiendo también se ve, pero apagada: la que
+   pidió la cuenta es la que está esperando que alguien la cobre. */
+.mesa-esperando.comiendo {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+.mesa-esperando.comiendo b {
+  color: var(--espuma);
+}
+.mesas-titulo {
+  margin-top: 4px;
+}
 
 .caja-pie {
   position: relative;

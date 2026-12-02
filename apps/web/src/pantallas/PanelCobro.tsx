@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { api } from '../api/cliente'
-import type { ClienteFiado, MetodoPago } from '../api/tipos'
+import type { MetodoPago } from '../api/tipos'
 import { leerPesos, milesAlEscribir, plata } from '../formato'
 
 /**
  * El lado derecho de la caja: cuánto se cobra y cómo se paga.
  *
- * Aquí viven el método de pago, el pago dividido, el descuento, la
- * propina y el fiado. Lo que se vende (lo escaneado o la mesa) lo maneja
+ * Aquí viven el método de pago, el pago dividido, el descuento y la
+ * propina. Lo que se vende (lo escaneado o la mesa) lo maneja
  * Caja.tsx; este panel solo recibe el subtotal y, al cobrar, le devuelve a
  * la caja un `Cobro` listo para mandar al servidor.
  *
@@ -24,7 +23,6 @@ export interface Cobro {
   motivo_descuento: string | null
   codigo_autorizacion: string | null
   propina: number
-  cliente_fiado_id: number | null
 }
 
 export const METODOS: { valor: MetodoPago; texto: string }[] = [
@@ -32,7 +30,6 @@ export const METODOS: { valor: MetodoPago; texto: string }[] = [
   { valor: 'nequi', texto: 'Nequi' },
   { valor: 'daviplata', texto: 'Daviplata' },
   { valor: 'tarjeta', texto: 'Tarjeta' },
-  { valor: 'fiado', texto: 'Fiado' },
 ]
 
 export const nombreDelMetodo = (metodo: string) =>
@@ -76,8 +73,6 @@ export default function PanelCobro({
   const [codigoAdmin, setCodigoAdmin] = useState('')
   const [modoPropina, setModoPropina] = useState<ModoPropina>('ninguna')
   const [propinaTexto, setPropinaTexto] = useState('')
-  const [clientesFiado, setClientesFiado] = useState<ClienteFiado[] | null>(null)
-  const [clienteFiadoId, setClienteFiadoId] = useState<number | null>(null)
 
   // ------------------------------------------------------- las cuentas
   const descuentoEscrito = conDescuento ? (leerPesos(descuentoTexto) ?? 0) : 0
@@ -113,22 +108,6 @@ export default function PanelCobro({
 
   const necesitaCodigo = descuento > subtotal * DESCUENTO_LIBRE && !esAdmin
 
-  // --------------------------------------------------------- el fiado
-  const montoFiado = montoPor('fiado')
-  const clienteFiado = clientesFiado?.find((c) => c.id === clienteFiadoId) ?? null
-  const cupoLibre =
-    clienteFiado && clienteFiado.cupo !== null ? clienteFiado.cupo - clienteFiado.saldo : null
-
-  // La lista se pide solo cuando hace falta: casi ninguna venta es fiada.
-  useEffect(() => {
-    if (montoFiado > 0 && clientesFiado === null) {
-      api
-        .get<ClienteFiado[]>('/fiado/clientes')
-        .then(setClientesFiado)
-        .catch(() => setClientesFiado([]))
-    }
-  }, [montoFiado, clientesFiado])
-
   // Por qué todavía no se puede cobrar, en palabras. Un botón apagado sin
   // explicación hace que el cajero lo presione diez veces.
   const falla: string | null = !hayAlgo
@@ -143,11 +122,7 @@ export default function PanelCobro({
             ? falta > 0
               ? `Faltan ${plata(falta)} por repartir entre los pagos.`
               : `Los pagos se pasan por ${plata(-falta)}.`
-            : montoFiado > 0 && !clienteFiado
-              ? 'Escoge a quién se le fía.'
-              : cupoLibre !== null && montoFiado > cupoLibre
-                ? `A ${clienteFiado!.nombre} solo le quedan ${plata(Math.max(0, cupoLibre))} de cupo.`
-                : null
+            : null
   const sePuedeCobrar = hayAlgo && !cobrando && falla === null
 
   // ------------------------------------------------------------ cobrar
@@ -159,7 +134,6 @@ export default function PanelCobro({
       motivo_descuento: descuento > 0 ? motivoDescuento.trim() : null,
       codigo_autorizacion: necesitaCodigo ? codigoAdmin.trim() : null,
       propina,
-      cliente_fiado_id: montoFiado > 0 ? clienteFiadoId : null,
     })
   }
 
@@ -305,9 +279,7 @@ export default function PanelCobro({
               {METODOS.map((m) => (
                 <button
                   key={m.valor}
-                  className={`pago ${metodoPago === m.valor ? 'activo' : ''} ${
-                    m.valor === 'fiado' ? 'ancho' : ''
-                  }`}
+                  className={`pago ${metodoPago === m.valor ? 'activo' : ''}`}
                   onClick={() => setMetodoPago(m.valor)}
                 >
                   {m.texto}
@@ -374,41 +346,6 @@ export default function PanelCobro({
               ? 'Pagar todo por un solo lado'
               : '+ Dividir el pago (ej. mitad efectivo, mitad Nequi)'}
           </button>
-
-          {/* ---------------------------------------- a quién se le fía */}
-          {montoFiado > 0 && (
-            <div className="opcion-cobro">
-              <span className="etiqueta">¿A quién se le fía?</span>
-              {clientesFiado === null ? (
-                <span className="pista">Cargando los clientes…</span>
-              ) : clientesFiado.length === 0 ? (
-                <span className="pista">
-                  No hay clientes de fiado. El administrador los registra en la pestaña Fiado.
-                </span>
-              ) : (
-                <select
-                  className="campo-cobro"
-                  value={clienteFiadoId ?? ''}
-                  onChange={(e) => setClienteFiadoId(Number(e.target.value) || null)}
-                >
-                  <option value="">Escoge el cliente…</option>
-                  {clientesFiado.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre}
-                      {c.saldo > 0 ? ` · debe ${plata(c.saldo)}` : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {clienteFiado && (
-                <span className="pista">
-                  {cupoLibre === null
-                    ? 'Sin límite de cupo.'
-                    : `Le quedan ${plata(Math.max(0, cupoLibre))} de cupo.`}
-                </span>
-              )}
-            </div>
-          )}
 
           {enEfectivo > 0 && (
             <div className="vuelto">

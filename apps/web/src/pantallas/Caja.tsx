@@ -7,7 +7,6 @@ import { cantidad as formatoCantidad, hora, leerCantidad, plata } from '../forma
 import { useSesion } from '../sesion'
 import CorregirItem from './CorregirItem'
 import ElegirPlato from './ElegirPlato'
-import Fiados from './Fiados'
 import Fondo from './Fondo'
 import PanelCobro, { nombreDelMetodo, type Cobro } from './PanelCobro'
 import { AbrirCaja, CerrarCaja } from './TurnoCaja'
@@ -18,7 +17,7 @@ import VolverAlPanel from './VolverAlPanel'
  *
  * Este archivo maneja QUÉ se vende: lo escaneado, los platos para llevar o
  * la mesa que pidió la cuenta. CÓMO se paga (método, descuento, propina,
- * fiado) vive en PanelCobro.tsx.
+ * dividido) vive en PanelCobro.tsx.
  */
 
 interface Linea {
@@ -29,6 +28,18 @@ interface Linea {
   cantidad: number
   precio_unitario: number
   porPeso: boolean
+}
+
+/** Lo que lleva la mesa, en una línea: "1 Picada · 2 Mojarra".
+ *
+ *  Se corta a tres para que la tarjeta no crezca sin fin; el detalle
+ *  completo sale al tocar la mesa. */
+function quePidieron(pedido: Pedido) {
+  if (pedido.detalles.length === 0) return 'Todavía no han pedido nada'
+  const partes = pedido.detalles.map((d) => `${formatoCantidad(d.cantidad)} ${d.nombre}`)
+  return partes.length <= 3
+    ? partes.join(' · ')
+    : `${partes.slice(0, 3).join(' · ')} y ${partes.length - 3} más`
 }
 
 export default function Caja() {
@@ -43,7 +54,7 @@ export default function Caja() {
   const [kilos, setKilos] = useState('')
   const [eligiendoPlato, setEligiendoPlato] = useState(false)
   const [nombreParaLlevar, setNombreParaLlevar] = useState('')
-  const [mesasEsperando, setMesasEsperando] = useState<Pedido[]>([])
+  const [mesasAbiertas, setMesasAbiertas] = useState<Pedido[]>([])
   const [cobrandoMesa, setCobrandoMesa] = useState<Pedido | null>(null)
   const [corrigiendo, setCorrigiendo] = useState<DetallePedido | null>(null)
 
@@ -62,7 +73,6 @@ export default function Caja() {
   // undefined mientras se consulta; null cuando no hay turno abierto.
   const [turno, setTurno] = useState<TurnoCaja | null | undefined>(undefined)
   const [cerrandoTurno, setCerrandoTurno] = useState(false)
-  const [viendoFiados, setViendoFiados] = useState(false)
 
   const campoEscaneo = useRef<HTMLInputElement>(null)
   const campoKilos = useRef<HTMLInputElement>(null)
@@ -75,11 +85,28 @@ export default function Caja() {
   const hayAlgo = cobrandoMesa !== null || lineas.length > 0
   const llevaPlatos = lineas.some((l) => l.plato_id !== undefined)
 
+  // Cuánto lleva de cada plato, para marcarlo en el menú de platos.
+  const platosEnLaCuenta = new Map(
+    lineas
+      .filter((l) => l.plato_id !== undefined)
+      .map((l) => [l.plato_id!, l.cantidad] as const),
+  )
+
   // ------------------------------------------------------- datos en vivo
+  /** Todas las mesas que están ocupadas, no solo las que pidieron la
+   *  cuenta: el cajero tiene que poder ver qué hay andando en el salón, y
+   *  cobrar una mesa que pide pagar de una sin esperar a que el mesero le
+   *  marque la cuenta. Las que ya la pidieron van de primeras, que son las
+   *  que están esperando. */
   const cargarMesas = useCallback(async () => {
     try {
       const pedidos = await api.get<Pedido[]>('/pedidos')
-      setMesasEsperando(pedidos.filter((p) => p.estado === 'cuenta_pedida'))
+      const abiertas = pedidos.filter((p) => p.estado !== 'pagado')
+      abiertas.sort((a, b) => {
+        const pidio = (p: Pedido) => (p.estado === 'cuenta_pedida' ? 0 : 1)
+        return pidio(a) - pidio(b) || a.hora_apertura.localeCompare(b.hora_apertura)
+      })
+      setMesasAbiertas(abiertas)
     } catch {
       /* si falla, el aviso de conexión ya lo dice */
     }
@@ -140,7 +167,7 @@ export default function Caja() {
   // El campo de escaneo nunca pierde el foco: un escaneo que se pierde
   // porque el cursor estaba en otra parte es la falla número uno de una caja.
   // Salvo cuando el cajero está escribiendo en otro campo, o dentro de algo
-  // marcado con data-conserva-foco (un diálogo, el cuaderno de fiados).
+  // marcado con data-conserva-foco (por ejemplo un diálogo).
   useEffect(() => {
     const devolverFoco = (e: MouseEvent) => {
       const objetivo = e.target as HTMLElement
@@ -196,14 +223,26 @@ export default function Caja() {
     limpiar()
   }
 
-  function agregarPlato(plato: Plato) {
+  /** Tocar un plato lo pone en la cuenta; volver a tocarlo lo saca.
+   *
+   *  No suma de a uno por toque: así, el que le da varias veces buscando
+   *  el que era no termina con treinta ajiacos. Las cantidades se manejan
+   *  con los botones + y − de la línea, donde se ven antes de cobrar.
+   */
+  function alternarPlato(plato: Plato) {
     if (cobrandoMesa) {
       setError('Estás cobrando una mesa. Termina o cancela antes de agregar platos.')
       return
     }
+    const clave = `plato:${plato.id}`
+    if (lineas.some((l) => l.clave === clave)) {
+      setLineas((actuales) => actuales.filter((l) => l.clave !== clave))
+      setUltimaClave(null)
+      return
+    }
     agregar(
       {
-        clave: `plato:${plato.id}`,
+        clave,
         plato_id: plato.id,
         nombre: plato.nombre,
         precio_unitario: plato.precio,
@@ -363,20 +402,6 @@ export default function Caja() {
         />
       )}
 
-      {viendoFiados && (
-        <div className="turno-fondo" data-conserva-foco>
-          <div className="panel-flotante">
-            <div className="opcion-cabeza">
-              <h2 className="tarjeta-titulo">Fiados</h2>
-              <button className="btn-secundario btn-angosto" onClick={() => setViendoFiados(false)}>
-                Volver a la caja
-              </button>
-            </div>
-            <Fiados esAdmin={esAdmin} />
-          </div>
-        </div>
-      )}
-
       {corrigiendo && cobrandoMesa && (
         <CorregirItem
           pedidoId={cobrandoMesa.id}
@@ -450,7 +475,11 @@ export default function Caja() {
           )}
 
           {eligiendoPlato && (
-            <ElegirPlato alElegir={agregarPlato} cerrar={() => setEligiendoPlato(false)} />
+            <ElegirPlato
+              alElegir={alternarPlato}
+              enLaCuenta={platosEnLaCuenta}
+              cerrar={() => setEligiendoPlato(false)}
+            />
           )}
 
           {error && <p className="aviso aviso-error">{error}</p>}
@@ -563,22 +592,33 @@ export default function Caja() {
             alCobrar={(cobro) => void cobrar(cobro)}
           />
 
-          {mesasEsperando.map((pedido) => (
-            <button
-              key={pedido.id}
-              className="mesa-esperando"
-              onClick={() => {
-                limpiar()
-                setCobrandoMesa(pedido)
-              }}
-            >
-              <b>Mesa {pedido.mesa} pidió la cuenta</b>
-              <small className="num">
-                {pedido.detalles.length} productos · {plata(pedido.total)}
-                {pedido.hora_cuenta_pedida && ` · ${hora(pedido.hora_cuenta_pedida)}`}
-              </small>
-            </button>
-          ))}
+          {mesasAbiertas.length > 0 && (
+            <span className="etiqueta mesas-titulo">
+              Mesas abiertas · {mesasAbiertas.length}
+            </span>
+          )}
+          {mesasAbiertas.map((pedido) => {
+            const pidioLaCuenta = pedido.estado === 'cuenta_pedida'
+            return (
+              <button
+                key={pedido.id}
+                className={`mesa-esperando ${pidioLaCuenta ? '' : 'comiendo'}`}
+                onClick={() => {
+                  limpiar()
+                  setCobrandoMesa(pedido)
+                }}
+              >
+                <b>
+                  Mesa {pedido.mesa} · {pidioLaCuenta ? 'pidió la cuenta' : 'ocupada'}
+                </b>
+                <small className="mesa-que-pidio">{quePidieron(pedido)}</small>
+                <small className="num">
+                  {plata(pedido.total)} ·{' '}
+                  {hora(pedido.hora_cuenta_pedida ?? pedido.hora_apertura)}
+                </small>
+              </button>
+            )
+          })}
         </aside>
       </div>
 
@@ -599,9 +639,6 @@ export default function Caja() {
           <span className="pista">Todavía no has cobrado nada en esta sesión.</span>
         )}
         <span className="caja-pie-der">
-          <button className="btn-secundario btn-angosto" onClick={() => setViendoFiados(true)}>
-            Fiados
-          </button>
           <span className="pista">Caja abierta desde {hora(turno.hora_apertura)}</span>
           <button className="btn-secundario btn-angosto" onClick={() => setCerrandoTurno(true)}>
             Cerrar caja

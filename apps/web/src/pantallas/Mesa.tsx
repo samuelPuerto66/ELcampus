@@ -282,7 +282,11 @@ export default function Mesa() {
 
   if (cargando) return <p className="cargando">Cargando la mesa…</p>
 
-  const ocupada = pedido !== null
+  // Ocupada es tener algo pedido. Un pedido sin ítems (quedó así antes de que
+  // el servidor dejara de permitir vaciar una mesa) no ofrece "pedir la
+  // cuenta": no hay nada que cobrar. Si se le envía algo, el servidor lo
+  // reutiliza y la mesa vuelve a estar ocupada.
+  const ocupada = pedido !== null && pedido.detalles.length > 0
   const totalMesa = (pedido?.total ?? 0) + totalEnEspera + totalBorrador
 
   return (
@@ -521,7 +525,7 @@ export default function Mesa() {
       {/* ---------------------------------------- corregir algo ya enviado */}
       {corrigiendo && pedido && (
         <CorregirItem
-          pedidoId={pedido.id}
+          pedido={pedido}
           detalle={corrigiendo}
           // Si lo envió otra persona, ya se sabe que hará falta el código.
           pideCodigo={

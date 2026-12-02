@@ -630,6 +630,29 @@ td.vacio {
   font-size: 12px;
 }
 
+/* La lista de mesas para cobrar, debajo del panel de cobro. */
+.mesas-ocupadas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* Ocupada pero sin haber pedido la cuenta: el mismo botón, en el color de
+   "ocupada" que ve el mesero, para no confundirla con las que ya esperan. */
+.mesa-esperando.sin-cuenta {
+  border-color: color-mix(in srgb, var(--neon) 55%, transparent);
+  background: color-mix(in srgb, var(--neon) 8%, transparent);
+}
+.mesa-esperando.sin-cuenta b {
+  color: var(--neon);
+}
+/* La que se está cobrando ahora mismo. */
+.mesa-esperando.activa {
+  outline: 2px solid var(--espuma);
+  outline-offset: 1px;
+}
+
 .caja-pie {
   position: relative;
   z-index: 1;

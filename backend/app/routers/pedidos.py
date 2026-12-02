@@ -283,7 +283,8 @@ async def quitar_item(
     """Quita de la mesa algo que ya se había enviado, y deja el registro.
 
     Es la única forma de bajar lo que debe una mesa: no hay otra puerta que
-    cambie cantidades sin dejar rastro.
+    cambie cantidades sin dejar rastro. Y nunca hasta cero: lo último que
+    queda en una mesa se cobra, no se quita.
     """
     pedido = _buscar(db, pedido_id)
     _exigir_abierto(pedido)
@@ -295,6 +296,25 @@ async def quitar_item(
         raise HTTPException(
             status_code=400,
             detail=f"En la mesa solo hay {detalle.cantidad:g} de {detalle.nombre}.",
+        )
+
+    # Una mesa con consumo no se borra: se cobra. Quitar lo último que queda
+    # la dejaría ocupada, vacía y sin forma de cobrarse, y lo que el cliente
+    # consumió desaparecería sin que entrara un peso. Va antes de pedir el
+    # código: no tiene sentido que un administrador lo escriba para que
+    # igual se rechace. Si de verdad no se le debe cobrar, la caja la
+    # registra como cortesía, que queda con motivo, código y rastro.
+    queda_en_la_mesa = sum(
+        otro.cantidad for otro in pedido.detalles if otro.id != detalle.id
+    ) + (detalle.cantidad - datos.cantidad)
+    if queda_en_la_mesa < 1e-9:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Eso dejaría la mesa {pedido.mesa} sin nada pedido, y una mesa con "
+                "consumo no se borra: se cobra. Si no se le debe cobrar al cliente, "
+                "la caja la registra como cortesía con el código de un administrador."
+            ),
         )
 
     con_codigo = _autorizar_correccion(detalle, usuario, datos.codigo_autorizacion)

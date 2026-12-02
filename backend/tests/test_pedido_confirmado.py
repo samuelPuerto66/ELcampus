@@ -74,6 +74,41 @@ def test_la_mesa_aparece_ocupada_despues_de_subir(como, datos):
     assert [p["mesa"] for p in abiertas] == [5]
 
 
+def test_el_listado_trae_toda_mesa_ocupada_y_ninguna_cobrada(como, datos):
+    """Es lo que la caja muestra abajo para cobrar: la mesa con consumo,
+    haya pedido la cuenta o no, con lo que debe. Y ninguna que ya se pagó."""
+    mesero = como("mesero")
+    enviar(mesero, 2, [{"plato_id": datos["picada"].id, "cantidad": 1}])
+
+    pidio = enviar(mesero, 3, [{"producto_id": datos["cerveza"].id, "cantidad": 2}]).json()
+    mesero.post(f"/api/pedidos/{pidio['id']}/pedir-cuenta")
+
+    cobrada = enviar(mesero, 4, [{"producto_id": datos["cerveza"].id, "cantidad": 1}]).json()
+    como("admin").post(
+        f"/api/pedidos/{cobrada['id']}/cobrar", json={"metodo_pago": "efectivo"}
+    )
+
+    ocupadas = mesero.get("/api/pedidos").json()
+
+    assert [(p["mesa"], p["estado"], p["total"]) for p in ocupadas] == [
+        (2, "abierto", 45000),
+        (3, "cuenta_pedida", 7000),
+    ]
+
+
+def test_se_puede_cobrar_una_mesa_que_no_pidio_la_cuenta(como, cliente, datos):
+    """La caja cobra cualquier mesa ocupada: el cliente a veces paga en el
+    mostrador sin que el mesero avise."""
+    mesero = como("mesero")
+    pedido = enviar(mesero, 6, [{"producto_id": datos["cerveza"].id, "cantidad": 1}]).json()
+    assert pedido["estado"] == "abierto"
+
+    r = cliente.post(f"/api/pedidos/{pedido['id']}/cobrar", json={"metodo_pago": "efectivo"})
+
+    assert r.status_code == 200
+    assert mesa_libre(mesero, 6) is None
+
+
 def test_subir_otra_vez_suma_a_la_misma_mesa(como, datos):
     """La segunda ronda no abre otra mesa: se acumula en la que ya está."""
     mesero = como("mesero")

@@ -31,6 +31,22 @@ interface Linea {
   porPeso: boolean
 }
 
+/** El orden de la lista de mesas para cobrar: primero las que ya pidieron la
+ *  cuenta, y entre ellas la que lleva más esperando; después las que siguen
+ *  consumiendo, por número de mesa. */
+function ordenarParaCobrar(pedidos: Pedido[]): Pedido[] {
+  return [...pedidos].sort((a, b) => {
+    const aPidio = a.estado === 'cuenta_pedida'
+    const bPidio = b.estado === 'cuenta_pedida'
+    if (aPidio !== bPidio) return aPidio ? -1 : 1
+    if (aPidio) {
+      // Fechas ISO sin zona horaria: comparadas como texto, quedan en orden.
+      return (a.hora_cuenta_pedida ?? '').localeCompare(b.hora_cuenta_pedida ?? '')
+    }
+    return a.mesa - b.mesa
+  })
+}
+
 export default function Caja() {
   const { sesion, salir } = useSesion()
   const esAdmin = sesion?.rol === 'administrador'
@@ -43,7 +59,8 @@ export default function Caja() {
   const [kilos, setKilos] = useState('')
   const [eligiendoPlato, setEligiendoPlato] = useState(false)
   const [nombreParaLlevar, setNombreParaLlevar] = useState('')
-  const [mesasEsperando, setMesasEsperando] = useState<Pedido[]>([])
+  // Toda mesa con consumo sin cobrar, la haya pedido la cuenta o no.
+  const [mesasOcupadas, setMesasOcupadas] = useState<Pedido[]>([])
   const [cobrandoMesa, setCobrandoMesa] = useState<Pedido | null>(null)
   const [corrigiendo, setCorrigiendo] = useState<DetallePedido | null>(null)
 
@@ -75,11 +92,25 @@ export default function Caja() {
   const hayAlgo = cobrandoMesa !== null || lineas.length > 0
   const llevaPlatos = lineas.some((l) => l.plato_id !== undefined)
 
+  // Los platos de la mesa que se está cobrando y que la cocina todavía no
+  // marca listos. Al cobrar, la mesa sale de la pantalla de la cocina y con
+  // ella lo que faltaba por preparar: el cajero tiene que saberlo.
+  const platosEnCocina =
+    cobrandoMesa?.detalles.filter(
+      (d) => d.plato_id !== null && d.estado_cocina === 'pendiente',
+    ) ?? []
+
   // ------------------------------------------------------- datos en vivo
   const cargarMesas = useCallback(async () => {
     try {
+      // El servidor ya deja por fuera las mesas pagadas. Las que no tienen
+      // nada pedido tampoco se muestran: no hay qué cobrarles.
       const pedidos = await api.get<Pedido[]>('/pedidos')
-      setMesasEsperando(pedidos.filter((p) => p.estado === 'cuenta_pedida'))
+      setMesasOcupadas(
+        ordenarParaCobrar(
+          pedidos.filter((p) => p.estado !== 'pagado' && p.detalles.length > 0),
+        ),
+      )
     } catch {
       /* si falla, el aviso de conexión ya lo dice */
     }
@@ -293,6 +324,23 @@ export default function Caja() {
     campoEscaneo.current?.focus()
   }
 
+  /** Pasa una mesa de la lista a la cuenta que se está cobrando. */
+  function elegirMesa(pedido: Pedido) {
+    // Cobrar una mesa deja la caja en cero: lo escaneado sin cobrar se
+    // perdería en silencio. Mejor preguntar.
+    if (
+      lineas.length > 0 &&
+      !window.confirm(
+        `Tienes ${lineas.length} ${lineas.length === 1 ? 'producto escaneado' : 'productos escaneados'} ` +
+          `sin cobrar. ¿Descartarlos para cobrar la mesa ${pedido.mesa}?`,
+      )
+    ) {
+      return
+    }
+    limpiar()
+    setCobrandoMesa(pedido)
+  }
+
   async function cobrar(cobro: Cobro) {
     setCobrando(true)
     setError(null)
@@ -379,7 +427,7 @@ export default function Caja() {
 
       {corrigiendo && cobrandoMesa && (
         <CorregirItem
-          pedidoId={cobrandoMesa.id}
+          pedido={cobrandoMesa}
           detalle={corrigiendo}
           pideCodigo={!esAdmin && corrigiendo.agregado_por_id !== sesion?.id}
           alTerminar={(actualizado) => {
@@ -462,6 +510,14 @@ export default function Caja() {
               <button className="btn-peligro" onClick={limpiar}>
                 Cancelar
               </button>
+            </p>
+          )}
+
+          {platosEnCocina.length > 0 && (
+            <p className="aviso aviso-atencion">
+              La cocina todavía no marca listo:{' '}
+              {platosEnCocina.map((d) => `${formatoCantidad(d.cantidad)} × ${d.nombre}`).join(', ')}.
+              Si cobras ahora, ese pedido desaparece de la pantalla de la cocina.
             </p>
           )}
 
@@ -563,22 +619,45 @@ export default function Caja() {
             alCobrar={(cobro) => void cobrar(cobro)}
           />
 
-          {mesasEsperando.map((pedido) => (
-            <button
-              key={pedido.id}
-              className="mesa-esperando"
-              onClick={() => {
-                limpiar()
-                setCobrandoMesa(pedido)
-              }}
-            >
-              <b>Mesa {pedido.mesa} pidió la cuenta</b>
-              <small className="num">
-                {pedido.detalles.length} productos · {plata(pedido.total)}
-                {pedido.hora_cuenta_pedida && ` · ${hora(pedido.hora_cuenta_pedida)}`}
-              </small>
-            </button>
-          ))}
+          {/* Todas las mesas con consumo sin cobrar, no solo las que ya pidieron
+              la cuenta: el cliente a veces paga en el mostrador sin que el
+              mesero avise. Se actualiza sola con los avisos del servidor. */}
+          <section className="mesas-ocupadas" aria-label="Mesas ocupadas">
+            <span className="etiqueta">Mesas ocupadas · {mesasOcupadas.length}</span>
+
+            {mesasOcupadas.length === 0 && (
+              <span className="pista">No hay mesas ocupadas ahora.</span>
+            )}
+
+            {mesasOcupadas.map((pedido) => {
+              const pidioCuenta = pedido.estado === 'cuenta_pedida'
+              const cobrandola = cobrandoMesa?.id === pedido.id
+              const productos = pedido.detalles.length
+              return (
+                <button
+                  key={pedido.id}
+                  className={`mesa-esperando ${pidioCuenta ? '' : 'sin-cuenta'} ${
+                    cobrandola ? 'activa' : ''
+                  }`}
+                  aria-pressed={cobrandola}
+                  onClick={() => elegirMesa(pedido)}
+                >
+                  <b>
+                    {pidioCuenta
+                      ? `Mesa ${pedido.mesa} pidió la cuenta`
+                      : `Mesa ${pedido.mesa} · ocupada`}
+                  </b>
+                  <small className="num">
+                    {productos} {productos === 1 ? 'producto' : 'productos'} ·{' '}
+                    {plata(pedido.total)} ·{' '}
+                    {pidioCuenta && pedido.hora_cuenta_pedida
+                      ? `pidió a las ${hora(pedido.hora_cuenta_pedida)}`
+                      : `desde las ${hora(pedido.hora_apertura)}`}
+                  </small>
+                </button>
+              )
+            })}
+          </section>
         </aside>
       </div>
 

@@ -92,7 +92,7 @@ listas de productos y platos.
 
 ## Estado actual (6 oct 2026, tarde)
 
-Backend — 196 pruebas automáticas pasando:
+Backend — 217 pruebas automáticas pasando:
 - [x] Sesiones reales con JWT, claves con bcrypt, permisos por rol, código
       de administrador como segunda puerta
 - [x] Productos (alta por código de barras, búsqueda, cambio de precio),
@@ -107,7 +107,9 @@ Backend — 196 pruebas automáticas pasando:
       no cobra si la mesa cambió mientras la miraba
 - [x] Envío del mesero con clave propia: un reintento no duplica el pedido
 - [x] Pantalla de cocina, con notas por plato y pedidos para llevar
-- [x] Corregir un pedido ya enviado, con registro y autorización
+- [x] Corregir un pedido ya enviado, con registro y autorización. Nunca
+      hasta cero: una mesa con consumo se cobra, no se borra (la salida
+      legítima es la cortesía, con motivo y código de administrador)
 - [x] Fiado: clientes con cupo, ventas fiadas, abonos que entran al cuadre
 - [x] Inventario: entradas que suman, ajustes de conteo con rastro, alertas
 - [x] Turno de caja obligatorio, cierre a ciegas, cuadre por pagos en efectivo
@@ -119,7 +121,8 @@ Frontend:
 - [x] Login
 - [x] Caja: escaneo con foco permanente, corregir o quitar líneas, peso en
       kilos, vuelto, pago dividido, descuento, propina, fiado, platos para
-      llevar, cobro, anulación
+      llevar, cobro, anulación, y la lista de todas las mesas ocupadas para
+      cobrar (las que pidieron la cuenta primero)
 - [x] Mesero: mesas con estado, pedido que sobrevive a un corte de WiFi,
       notas para la cocina, corregir lo enviado
 - [x] Cocina

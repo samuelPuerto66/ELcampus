@@ -64,19 +64,27 @@ def test_no_se_puede_abrir_dos_veces_la_misma_mesa(mesero):
 
 
 def test_quitar_todo_lo_de_una_linea_la_borra(mesero, datos):
+    """La línea desaparece, pero la mesa conserva lo demás: una mesa con
+    consumo no se vacía (ver test_notas_y_correcciones)."""
     pedido = _abrir(mesero)
-    con_item = mesero.post(
+    mesero.post(
+        f"/api/pedidos/{pedido['id']}/items",
+        json={"plato_id": datos["picada"].id, "cantidad": 1},
+    )
+    con_cervezas = mesero.post(
         f"/api/pedidos/{pedido['id']}/items",
         json={"producto_id": datos["cerveza"].id, "cantidad": 2},
     ).json()
-    detalle_id = con_item["detalles"][0]["id"]
+    cervezas = next(d for d in con_cervezas["detalles"] if d["plato_id"] is None)
 
     respuesta = mesero.post(
-        f"/api/pedidos/{pedido['id']}/items/{detalle_id}/quitar",
+        f"/api/pedidos/{pedido['id']}/items/{cervezas['id']}/quitar",
         json={"cantidad": 2, "motivo": "se anotó en la mesa equivocada"},
     )
 
-    assert respuesta.json()["detalles"] == []
+    assert respuesta.status_code == 200
+    quedan = respuesta.json()["detalles"]
+    assert [d["plato_id"] for d in quedan] == [datos["picada"].id]
 
 
 def test_no_se_puede_pedir_la_cuenta_de_una_mesa_vacia(mesero):

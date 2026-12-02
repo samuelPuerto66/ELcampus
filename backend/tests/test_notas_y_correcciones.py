@@ -51,6 +51,11 @@ def _quitar(c, pedido, detalle, cantidad=1, motivo="se anotó de más", **extra)
     )
 
 
+def _linea_de_plato(pedido):
+    """La línea de un plato en la mesa, para distinguirla de las bebidas."""
+    return next(d for d in pedido["detalles"] if d["plato_id"] is not None)
+
+
 def _envejecer(db, detalle_id, minutos):
     detalle = db.get(models.DetallePedidoMesa, detalle_id)
     detalle.actualizado_en = datetime.now() - timedelta(minutes=minutos)
@@ -182,8 +187,15 @@ def test_pasados_unos_minutos_tambien_necesita_el_codigo(como, db, datos, codigo
 
 def test_un_plato_que_la_cocina_ya_hizo_necesita_el_codigo(como, datos, codigo_puesto):
     mesero = como("mesero")
-    pedido = _enviar(mesero, 4, {"plato_id": datos["picada"].id, "cantidad": 1})
-    detalle = pedido["detalles"][0]
+    # Con una bebida más: si la picada fuera lo único en la mesa, quitarla
+    # se negaría antes de pedir el código (la mesa no se deja en cero).
+    pedido = _enviar(
+        mesero,
+        4,
+        {"plato_id": datos["picada"].id, "cantidad": 1},
+        {"producto_id": datos["cerveza"].id, "cantidad": 1},
+    )
+    detalle = _linea_de_plato(pedido)
     como("cocina").post(f"/api/cocina/items/{detalle['id']}/listo")
 
     r = _quitar(mesero, pedido, detalle, motivo="el cliente se arrepintió")
@@ -212,9 +224,15 @@ def test_una_mesa_ya_cobrada_no_se_corrige(cliente, como, datos):
 
 def test_un_plato_quitado_desaparece_de_la_cocina(como, datos):
     mesero = como("mesero")
-    pedido = _enviar(mesero, 4, {"plato_id": datos["picada"].id, "cantidad": 1})
-    _quitar(mesero, pedido, pedido["detalles"][0], motivo="mesa equivocada")
+    pedido = _enviar(
+        mesero,
+        4,
+        {"plato_id": datos["picada"].id, "cantidad": 1},
+        {"producto_id": datos["cerveza"].id, "cantidad": 1},
+    )
+    r = _quitar(mesero, pedido, _linea_de_plato(pedido), motivo="mesa equivocada")
 
+    assert r.status_code == 200
     assert como("cocina").get("/api/cocina/pendientes").json() == []
 
 
@@ -246,3 +264,81 @@ def test_el_dueno_ve_cada_correccion(como, otro_mesero, datos, codigo_puesto):
     assert por_motivo["cliente reclamó"]["con_codigo"] is True
     assert por_motivo["cliente reclamó"]["que"] == "Mesa 4 · 1 × Cerveza Aguila 330ml"
     assert por_motivo["cliente reclamó"]["monto"] == 3500
+
+
+# ------------------------------------------ una mesa con consumo no se borra
+#
+# Corregir sirve para bajar una cuenta, no para desaparecerla. Si se pudiera
+# quitar lo último, el consumo se esfumaba sin cobrarse y quedaba una mesa
+# ocupada, en cero, que ni se podía cobrar ni pedir la cuenta.
+
+
+def test_no_se_puede_dejar_la_mesa_en_cero_quitando_lo_ultimo(como, db, datos):
+    mesero = como("mesero")
+    pedido = _enviar(mesero, 4, {"producto_id": datos["cerveza"].id, "cantidad": 2})
+
+    r = _quitar(mesero, pedido, pedido["detalles"][0], cantidad=2)
+
+    assert r.status_code == 409
+    assert "se cobra" in r.json()["detail"]
+    # La mesa sigue como estaba y no quedó ninguna corrección escrita.
+    assert mesero.get("/api/pedidos/mesa/4").json()["detalles"][0]["cantidad"] == 2
+    assert db.query(models.CorreccionPedido).count() == 0
+
+
+def test_tampoco_se_vacia_la_mesa_quitando_linea_por_linea(como, datos):
+    mesero = como("mesero")
+    pedido = _enviar(
+        mesero,
+        4,
+        {"plato_id": datos["picada"].id, "cantidad": 1},
+        {"producto_id": datos["cerveza"].id, "cantidad": 1},
+    )
+    picada = _linea_de_plato(pedido)
+    cerveza = next(d for d in pedido["detalles"] if d["plato_id"] is None)
+
+    # La primera sí: la mesa se queda con la cerveza.
+    assert _quitar(mesero, pedido, picada).status_code == 200
+    # La última no.
+    assert _quitar(mesero, pedido, cerveza).status_code == 409
+    assert mesero.get("/api/pedidos/mesa/4").json()["total"] == 3500
+
+
+def test_ni_el_administrador_ni_su_codigo_dejan_la_mesa_en_cero(como, datos, codigo_puesto):
+    pedido = _enviar(como("mesero"), 4, {"producto_id": datos["cerveza"].id, "cantidad": 1})
+    detalle = pedido["detalles"][0]
+
+    assert _quitar(como("admin"), pedido, detalle).status_code == 409
+    r = _quitar(como("mesero"), pedido, detalle, codigo_autorizacion=CODIGO)
+    assert r.status_code == 409
+
+
+def test_vaciar_la_mesa_se_niega_antes_de_pedir_el_codigo(como, db, datos, codigo_puesto):
+    """Lo viejo pide código, pero pedirlo para después negarse sería absurdo."""
+    mesero = como("mesero")
+    pedido = _enviar(mesero, 4, {"producto_id": datos["cerveza"].id, "cantidad": 1})
+    detalle = pedido["detalles"][0]
+    _envejecer(db, detalle["id"], minutos=config.MINUTOS_PARA_CORREGIR + 1)
+
+    r = _quitar(mesero, pedido, detalle)
+
+    assert r.status_code == 409  # no 403: no se pide ningún código
+
+
+def test_lo_que_no_se_debe_cobrar_se_cierra_como_cortesia(como, datos):
+    """La salida legítima: la mesa se cobra con descuento total, con motivo
+    y a la vista del dueño."""
+    pedido = _enviar(como("mesero"), 4, {"producto_id": datos["cerveza"].id, "cantidad": 2})
+    motivo = "se pidió en la mesa equivocada"
+
+    r = como("admin").post(
+        f"/api/pedidos/{pedido['id']}/cobrar",
+        json={"metodo_pago": "efectivo", "descuento": 7000, "motivo_descuento": motivo},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["total"] == 0
+    # La mesa quedó libre y el descuento está en lo que revisa el dueño.
+    assert como("mesero").get("/api/pedidos/mesa/4").json() is None
+    descuentos = como("admin").get("/api/reportes/novedades").json()["descuentos"]
+    assert [d["motivo"] for d in descuentos] == [motivo]

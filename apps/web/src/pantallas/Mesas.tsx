@@ -88,7 +88,8 @@ export default function Mesas() {
 
         <div className="mesas">
           {Array.from({ length: MESAS_DEL_LOCAL }, (_, i) => i + 1).map((numero) => {
-            const pedido = pedidos.find((p) => p.mesa === numero)
+            // Sin ítems no hay nada que cobrar: la mesa se muestra libre.
+            const pedido = pedidos.find((p) => p.mesa === numero && p.detalles.length > 0)
             const esperando = enEspera.some((e) => e.mesa === numero)
             const rechazo = rechazados.some((e) => e.mesa === numero)
             const estado =

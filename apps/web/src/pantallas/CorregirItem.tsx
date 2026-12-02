@@ -16,16 +16,22 @@ const MOTIVOS = ['Se anotó de más', 'El cliente cambió de idea', 'Era de otra
  * el código de una vez cuando es obvio que hará falta (`pideCodigo`), y si
  * el servidor lo pide en otro caso, muestra el campo en ese momento.
  *
+ * Una mesa con consumo no se borra: se cobra. Por eso esto sirve para bajar
+ * una cuenta, nunca para dejarla en cero. Si lo que se quita es lo último
+ * que queda en la mesa, el botón se apaga y se explica qué hacer; el
+ * servidor tiene la misma regla y es el que manda.
+ *
  * La usan el celular del mesero y la caja.
  */
 export default function CorregirItem({
-  pedidoId,
+  pedido,
   detalle,
   pideCodigo,
   alTerminar,
   cancelar,
 }: {
-  pedidoId: number
+  /** La mesa completa: hace falta para saber si esto es lo último que queda. */
+  pedido: Pedido
   detalle: DetallePedido
   pideCodigo: boolean
   alTerminar: (pedido: Pedido) => void
@@ -41,7 +47,15 @@ export default function CorregirItem({
   const [error, setError] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
 
+  // Lo que quedaría en la mesa después de quitar esto. Con un margen y no
+  // con cero exacto, igual que el servidor: 0,3 − 0,1 − 0,2 no da 0 justo.
+  const enOtrasLineas = pedido.detalles
+    .filter((d) => d.id !== detalle.id)
+    .reduce((suma, d) => suma + d.cantidad, 0)
+  const vaciaLaMesa = enOtrasLineas + (detalle.cantidad - cuantos) < 1e-9
+
   async function quitar() {
+    if (vaciaLaMesa) return
     if (!motivo.trim()) {
       setError('Escribe o escoge por qué se quita.')
       return
@@ -49,15 +63,15 @@ export default function CorregirItem({
     setEnviando(true)
     setError(null)
     try {
-      const pedido = await api.post<Pedido>(
-        `/pedidos/${pedidoId}/items/${detalle.id}/quitar`,
+      const actualizado = await api.post<Pedido>(
+        `/pedidos/${pedido.id}/items/${detalle.id}/quitar`,
         {
           cantidad: cuantos,
           motivo: motivo.trim(),
           codigo_autorizacion: conCodigo ? codigo.trim() || null : null,
         },
       )
-      alTerminar(pedido)
+      alTerminar(actualizado)
     } catch (fallo) {
       // El servidor dijo que hace falta el código: se muestra el campo.
       if (fallo instanceof ErrorApi && fallo.estado === 403) setConCodigo(true)
@@ -142,13 +156,25 @@ export default function CorregirItem({
           </>
         )}
 
+        {vaciaLaMesa && (
+          <p className="aviso aviso-atencion">
+            Esto dejaría la mesa {pedido.mesa} sin nada, y una mesa con consumo no se borra:
+            se cobra. Si no se le debe cobrar al cliente, la caja la registra como cortesía
+            (descuento del total) con el código de un administrador.
+          </p>
+        )}
+
         {error && <p className="aviso aviso-error">{error}</p>}
 
         <div className="confirmacion-botones">
           <button className="btn-secundario" onClick={cancelar} disabled={enviando}>
             No quitar nada
           </button>
-          <button className="btn-peligro-lleno" onClick={() => void quitar()} disabled={enviando}>
+          <button
+            className="btn-peligro-lleno"
+            onClick={() => void quitar()}
+            disabled={enviando || vaciaLaMesa}
+          >
             {enviando
               ? 'Quitando…'
               : `Quitar ${formatoCantidad(cuantos)} · ${plata(cuantos * detalle.precio_unitario)}`}

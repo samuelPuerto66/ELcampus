@@ -130,6 +130,12 @@ conviene que todo el equipo las conozca.
 - **La caja no cobra una mesa que cambió.** Si el mesero agrega algo
   mientras el cajero le lee la cuenta al cliente, la caja lo muestra y el
   servidor no deja cobrar la cifra vieja.
+- **Una mesa con consumo no se borra: se cobra.** Corregir sirve para bajar
+  una cuenta, nunca para dejarla en cero: el sistema no deja quitar lo último
+  que queda en la mesa, ni siquiera a un administrador. Si al cliente no se le
+  debe cobrar (se pidió en la mesa equivocada, la casa invita), la caja cobra
+  la mesa como cortesía —descuento del total— con motivo y código de
+  administrador, y el dueño la ve en el resumen.
 - **Pagos divididos.** Mitad efectivo y mitad Nequi se registra como dos
   pagos que tienen que sumar exacto la cuenta. El cierre de caja solo
   espera la parte en efectivo.
@@ -213,6 +219,24 @@ una venta:
 
 La caja también puede corregir la mesa que está cobrando, con el mismo
 diálogo. No hay ninguna otra forma de bajar la cuenta de una mesa.
+
+**Lo último que queda en una mesa no se puede quitar**: el botón se apaga
+y el diálogo explica que la mesa se cobra. Así nunca queda una mesa ocupada
+en cero y sin cobrar. Ver "Una mesa con consumo no se borra", arriba.
+
+## Cobrar las mesas
+
+Debajo del panel de cobro, la caja lista **todas las mesas ocupadas** con lo
+que deben, no solo las que ya pidieron la cuenta. Las que la pidieron salen
+primero, en naranja y con la que lleva más esperando arriba; las demás, en
+amarillo y con la hora desde que se abrieron. Tocar una mesa la pasa al cobro.
+
+- La lista se actualiza sola cuando el mesero envía, corrige o pide la cuenta,
+  y cuando se cobra una mesa. No hay que recargar.
+- Si hay productos escaneados sin cobrar, la caja pregunta antes de
+  descartarlos para pasar a una mesa.
+- Si la cocina todavía no marcó listo algún plato de la mesa, la caja lo avisa:
+  al cobrar, la mesa sale de la pantalla de la cocina y con ella lo que faltaba.
 
 ## Platos para llevar
 
@@ -339,7 +363,9 @@ prueba en tres rondas:
      venta.
    - *Mesero* (`mesero`, en el celular): abrir una mesa; anotar 2 Picadas con
      la nota "Sin cebolla" solo para 1; enviar; corregir algo recién enviado;
-     pedir la cuenta, que debe saltar sola a la caja.
+     intentar quitar lo último que queda en la mesa (tiene que negarse);
+     pedir la cuenta, que debe saltar sola a la caja. Antes de pedirla, la
+     mesa ya debe aparecer en la lista de mesas ocupadas de la caja.
    - *Cocina* (`cocina`): ver el pedido con su nota y marcarlo listo.
    - *Administrador* (`admin` y el código): crear un cliente de fiado con
      cupo; desde la caja, venderle fiado y recibirle un abono.
